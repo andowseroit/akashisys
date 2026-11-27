@@ -126,6 +126,7 @@ export default function SettingsPage() {
         await invokeAdminDrivers({
           action: "update",
           userId: getDriverAuthUserId(editingDriver),
+          driverId: editingDriver.id,
           full_name: fullName,
           email,
           phone: phone || null,
@@ -151,7 +152,7 @@ export default function SettingsPage() {
   async function handleDelete(driver: any) {
     if (!window.confirm(`Disable driver ${driver.full_name}?`)) return;
     try {
-      await invokeAdminDrivers({ action: "toggle", userId: getDriverAuthUserId(driver), active: false });
+      await invokeAdminDrivers({ action: "toggle", userId: getDriverAuthUserId(driver), driverId: driver.id, active: false });
       setMessage("Driver disabled successfully.");
       await loadDrivers();
     } catch (error: any) {
