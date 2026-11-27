@@ -16,7 +16,25 @@ async function invokeAdminFunction(functionName: string, body: Record<string, un
     body,
     headers: { Authorization: `Bearer ${session.access_token}` },
   });
-  if (error) throw error;
+  if (error) {
+    let message = error.message;
+    const context = (error as any).context;
+
+    // FunctionsHttpError keeps the Edge Function response in context.
+    // Surface its JSON error so the UI explains the real 400/403/409 reason.
+    if (context && typeof context.json === "function") {
+      try {
+        const responseBody = await context.json();
+        if (typeof responseBody?.error === "string") {
+          message = responseBody.error;
+        }
+      } catch {
+        // Keep the original error when the response is not JSON.
+      }
+    }
+
+    throw new Error(message);
+  }
   if (data?.error) throw new Error(data.error);
   return data;
 }
