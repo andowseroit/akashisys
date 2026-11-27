@@ -183,9 +183,114 @@ export default {
 
       // ---------------------------------------------------------
       // COMMON TARGET USER VALIDATION
-      // ---------------------------------------------------------
-      const userId =
+      const requestedUserId =
         typeof body.userId === "string" ? body.userId.trim() : "";
+      const requestedDriverId =
+        typeof body.driverId === "string" ? body.driverId.trim() : "";
+
+      if (requestedDriverId && !isValidUuid(requestedDriverId)) {
+        return json({ error: "A valid driver ID is required" }, 400);
+      }
+
+      let userId = requestedUserId;
+      let driver: any = null;
+
+      // Resolve legacy driver rows that were created without auth_user_id.
+      if (requestedDriverId) {
+        const { data: driverById, error: driverByIdError } = await userClient
+          .from("driver_accounts")
+          .select("id, auth_user_id, full_name, email, phone, is_active")
+          .eq("id", requestedDriverId)
+          .maybeSingle();
+
+        if (driverByIdError) {
+          console.error("Driver lookup failed:", driverByIdError);
+          return json({ error: "Unable to verify driver account" }, 500);
+        }
+        if (!driverById) {
+          return json({ error: "Driver account was not found" }, 404);
+        }
+
+        driver = driverById;
+        userId = driver.auth_user_id || "";
+
+        if (!userId) {
+          if (action !== "update") {
+            return json({ error: "This driver is not linked to an Auth account" }, 400);
+          }
+
+          const email =
+            typeof body.email === "string" && body.email.trim()
+              ? body.email.trim().toLowerCase()
+              : driver.email;
+          const password =
+            typeof body.password === "string" ? body.password : "";
+
+          if (!isValidEmail(email)) {
+            return json({ error: "A valid email is required" }, 400);
+          }
+          if (password.length < 8) {
+            return json({ error: "A password of at least 8 characters is required to repair this driver account" }, 400);
+          }
+
+          const { data: usersData, error: usersError } =
+            await admin.auth.admin.listUsers({ page: 1, perPage: 1000 });
+          if (usersError) {
+            console.error("Auth user lookup failed:", usersError);
+            return json({ error: "Unable to find the driver's Auth account" }, 500);
+          }
+
+          const existingAuthUser = usersData.users.find(
+            (authUser: any) => authUser.email?.toLowerCase() === email
+          );
+
+          if (existingAuthUser) {
+            userId = existingAuthUser.id;
+          } else {
+            const { data: createdAuth, error: createAuthError } =
+              await admin.auth.admin.createUser({
+                email,
+                password,
+                email_confirm: true,
+              });
+            if (createAuthError || !createdAuth.user?.id) {
+              console.error("Driver Auth repair failed:", createAuthError);
+              return json({ error: createAuthError?.message || "Failed to create the driver's Auth account" }, 400);
+            }
+            userId = createdAuth.user.id;
+          }
+
+          const { data: linkedProfile, error: linkedProfileError } = await admin
+            .from("profiles")
+            .select("role")
+            .eq("id", userId)
+            .maybeSingle();
+          if (linkedProfileError) {
+            console.error("Driver profile lookup failed:", linkedProfileError);
+            return json({ error: "Unable to verify the driver's profile" }, 500);
+          }
+          if (linkedProfile?.role === "admin") {
+            return json({ error: "The driver's email belongs to an administrator account" }, 409);
+          }
+
+          const { error: linkError } = await admin
+            .from("driver_accounts")
+            .update({ auth_user_id: userId })
+            .eq("id", requestedDriverId);
+          if (linkError) {
+            console.error("Driver Auth link repair failed:", linkError);
+            return json({ error: "Failed to link the driver to Auth" }, 500);
+          }
+
+          const { error: profileUpsertError } = await admin
+            .from("profiles")
+            .upsert({ id: userId, role: "driver", name: driver.full_name }, { onConflict: "id" });
+          if (profileUpsertError) {
+            console.error("Driver profile repair failed:", profileUpsertError);
+            return json({ error: "Failed to repair the driver's profile" }, 500);
+          }
+        }
+      }
 
       if (!userId || !isValidUuid(userId)) {
         return json({ error: "A valid user ID is required" }, 400);
@@ -201,31 +306,27 @@ export default {
         );
       }
 
-      // Only allow this endpoint to operate on users actually linked
-      // to a driver_accounts record.
-      const { data: driver, error: driverError } = await userClient
-        .from("driver_accounts")
-        .select("id, auth_user_id, full_name, email, phone, is_active")
-        .eq("auth_user_id", userId)
-        .limit(1)
-        .maybeSingle();
+      if (!driver) {
+        const { data: linkedDriver, error: driverError } = await userClient
+          .from("driver_accounts")
+          .select("id, auth_user_id, full_name, email, phone, is_active")
+          .eq("auth_user_id", userId)
+          .limit(1)
+          .maybeSingle();
 
-      if (driverError) {
-        console.error("Driver lookup failed:", driverError);
-        return json(
-          { error: "Unable to verify driver account" },
-          500
-        );
+        if (driverError) {
+          console.error("Driver lookup failed:", driverError);
+          return json({ error: "Unable to verify driver account" }, 500);
+        }
+        driver = linkedDriver;
       }
 
       if (!driver) {
-        return json(
-          { error: "Target user is not a registered driver" },
-          404
-        );
+        return json({ error: "Target user is not a registered driver" }, 404);
       }
 
-      // ---------------------------------------------------------
+      // The driver is now resolved by Auth ID or driver_accounts ID.
+
       // UPDATE DRIVER AUTH USER
       // ---------------------------------------------------------
       if (action === "update") {
