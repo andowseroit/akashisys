@@ -45,6 +45,8 @@ left join payment_totals pt on pt.shop_id=s.id
 left join settlement_totals xt on xt.shop_id=s.id
 where s.is_active=true and (select private.is_admin());
 
+grant select on public.outstanding_balances to authenticated;
+
 create or replace function private.admin_settle_outstanding(
   p_shop_id uuid, p_amount numeric, p_note text default null,
   p_paid_at timestamptz default now())
