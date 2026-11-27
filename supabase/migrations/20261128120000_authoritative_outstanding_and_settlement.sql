@@ -7,6 +7,8 @@ create unique index if not exists outstanding_settlements_idempotency_key_unique
   on public.outstanding_settlements (idempotency_key)
   where idempotency_key is not null;
 
+-- Historical duplicate FK caused PostgREST to reject product embeds with
+-- PGRST201. Keep the named FK used by the product UI and remove the duplicate.
 alter table public.products drop constraint if exists fk_product_category;
 
 drop view if exists public.outstanding_balances;
@@ -68,10 +70,12 @@ begin
 end; $$;
 
 create or replace function public.settle_outstanding(p_shop_id uuid,p_amount numeric,p_note text default null)
-returns uuid language plpgsql security definer set search_path=''
+returns uuid language plpgsql security invoker set search_path=''
 as $$ begin return private.admin_settle_outstanding(p_shop_id,p_amount,p_note,now()); end; $$;
 
-create or replace function public.settle_outstanding_idempotent(
+grant execute on function private.admin_settle_outstanding(uuid,numeric,text,timestamptz) to authenticated;
+
+create or replace function private.admin_settle_outstanding_idempotent(
   p_shop_id uuid,p_amount numeric,p_note text,p_idempotency_key text)
 returns uuid language plpgsql security definer set search_path=''
 as $$
@@ -92,7 +96,15 @@ begin
   return v_id;
 end; $$;
 
+grant execute on function private.admin_settle_outstanding_idempotent(uuid,numeric,text,text) to authenticated;
+
+create or replace function public.settle_outstanding_idempotent(
+  p_shop_id uuid,p_amount numeric,p_note text,p_idempotency_key text)
+returns uuid language plpgsql security invoker set search_path=''
+as $$ begin return private.admin_settle_outstanding_idempotent(p_shop_id,p_amount,p_note,p_idempotency_key); end; $$;
+
 revoke all on function public.settle_outstanding(uuid,numeric,text) from public;
 grant execute on function public.settle_outstanding(uuid,numeric,text) to authenticated;
 revoke all on function public.settle_outstanding_idempotent(uuid,numeric,text,text) from public;
 grant execute on function public.settle_outstanding_idempotent(uuid,numeric,text,text) to authenticated;
+
