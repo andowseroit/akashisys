@@ -12,7 +12,7 @@ create unique index if not exists outstanding_settlements_idempotency_key_unique
 alter table public.products drop constraint if exists fk_product_category;
 
 drop view if exists public.outstanding_balances;
-create view public.outstanding_balances as
+create view public.outstanding_balances with (security_invoker = true) as
 with sales_totals as (
   select shop_id, coalesce(sum(total_amount),0) total_sold,
          count(*) total_transactions, max(sold_at) last_sale_at
