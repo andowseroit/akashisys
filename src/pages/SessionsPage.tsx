@@ -15,6 +15,8 @@ export default function SessionsPage() {
   const [detailsLoading, setDetailsLoading] = useState(false);
   const [showEndConfirm, setShowEndConfirm] = useState(false);
   const [showResetConfirm, setShowResetConfirm] = useState(false);
+  const [sessionToDelete, setSessionToDelete] = useState<any>(null);
+  const [deleteConfirmation, setDeleteConfirmation] = useState("");
   const [showReassignConfirm, setShowReassignConfirm] = useState(false);
   const [reassignmentSession, setReassignmentSession] = useState<any>(null);
   const [reassignmentTargetDriverId, setReassignmentTargetDriverId] = useState("");
@@ -576,6 +578,31 @@ useEffect(() => { loadData(); }, []);
       })).filter(cat => cat.products.length > 0)
     : [{ id: "all", name: "All Products", products }];
 
+  async function deleteFullSession() {
+    if (!sessionToDelete || deleteConfirmation !== "DELETE") return;
+    setIsUpdating(true);
+    try {
+      const { data, error } = await supabase.rpc("admin_delete_route_session", {
+        p_session_id: sessionToDelete.id,
+      });
+      if (error) throw error;
+
+      if (selectedSessionId === sessionToDelete.id) {
+        setSelectedSessionId(null);
+        setSelectedDate(null);
+        setSessionDetails(null);
+      }
+      setSessionToDelete(null);
+      setDeleteConfirmation("");
+      await loadData(selectedDriverId);
+      setMessage(`Session deleted. Removed ${data?.deleted_records?.sales || 0} sales, ${data?.deleted_records?.payments || 0} payments, ${data?.deleted_records?.returns || 0} returns, ${data?.deleted_records?.expenses || 0} expenses, and truck stock.`);
+    } catch (err: any) {
+      setMessage("Error deleting session: " + (err?.message || "Please try again."));
+    } finally {
+      setIsUpdating(false);
+    }
+  }
+
   async function loadSessionDetails(sessionId: string) {
     if (!sessionId) return;
     setDetailsLoading(true);
@@ -1038,7 +1065,69 @@ useEffect(() => { loadData(); }, []);
           {allSessions.length === 0 ? (
             <p className="p-8 text-center text-gray-400 text-sm">{t("sessions_no_sessions")}</p>
           ) : (
-            <div className="overflow-x-auto">
+            <>
+              <div className="divide-y md:hidden">
+                {allSessions.map((s: any) => {
+                  const cfg = statusConfig[s.status] || statusConfig.pending;
+                  const sessionDate = normalizeSessionDate(s);
+                  const isToday = sessionDate === today;
+                  const driverName = drivers.find((driver) => driver.auth_user_id === s.driver_id)?.full_name || s.driver_id;
+                  const cannotDelete = s.status === "active" || s.status === "paused" || isUpdating;
+                  return (
+                    <article key={s.id} className={`p-4 ${isToday ? "bg-green-50" : "bg-white"}`}>
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="font-semibold text-gray-900">
+                            {new Date(sessionDate).toLocaleDateString("en-US", {
+                              weekday: "short", month: "short", day: "numeric", year: "numeric"
+                            })}
+                            {isToday && <span className="ml-2 text-xs text-green-700">Today</span>}
+                          </p>
+                          <p className="mt-1 text-sm text-gray-600">{driverName}</p>
+                          <span className={`mt-2 inline-flex px-2 py-1 rounded-full text-xs font-semibold ${cfg.bg} ${cfg.text}`}>
+                            {cfg.label}
+                          </span>
+                          <p className="mt-2 text-xs text-gray-500">
+                            Started {s.started_at ? new Date(s.started_at).toLocaleTimeString() : "—"}
+                            {" · "}Ended {s.completed_at ? new Date(s.completed_at).toLocaleTimeString() : "—"}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="mt-4 grid grid-cols-2 gap-2">
+                        <button
+                          onClick={() => loadSessionDetails(s.id)}
+                          className="rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-800"
+                        >
+                          {t("sessions_view")}
+                        </button>
+                        <button
+                          onClick={() => { setSessionToDelete(s); setDeleteConfirmation(""); }}
+                          disabled={cannotDelete}
+                          title={cannotDelete ? "End the route before deleting this session" : "Delete this entire session"}
+                          className="rounded-lg border border-red-200 px-3 py-2 text-sm font-semibold text-red-700 disabled:border-gray-200 disabled:text-gray-400"
+                        >
+                          Delete session
+                        </button>
+                        <button
+                          onClick={() => {
+                            setReassignmentSession(s);
+                            setReassignmentTargetDriverId("");
+                            setReassignmentReason("");
+                            setShowReassignConfirm(true);
+                          }}
+                          className="col-span-2 rounded-lg border border-amber-200 px-3 py-2 text-sm font-medium text-amber-700"
+                        >
+                          Reassign driver
+                        </button>
+                      </div>
+                      {cannotDelete && (s.status === "active" || s.status === "paused") && (
+                        <p className="mt-2 text-xs text-gray-500">End this route before deleting it.</p>
+                      )}
+                    </article>
+                  );
+                })}
+              </div>
+              <div className="hidden overflow-x-auto md:block">
               <table className="w-full text-sm">
                 <thead className="bg-gray-50">
                   <tr>
@@ -1096,6 +1185,14 @@ useEffect(() => { loadData(); }, []);
                             >
                               Reassign driver
                             </button>
+                            <button
+                              onClick={() => { setSessionToDelete(s); setDeleteConfirmation(""); }}
+                              disabled={s.status === "active" || s.status === "paused" || isUpdating}
+                              title={s.status === "active" || s.status === "paused" ? "End the route before deleting this session" : "Delete this entire session"}
+                              className="text-sm font-semibold text-red-600 hover:text-red-800 disabled:text-gray-300"
+                            >
+                              Delete session
+                            </button>
                           </div>
                         </td>
                       </tr>
@@ -1103,7 +1200,8 @@ useEffect(() => { loadData(); }, []);
                   })}
                 </tbody>
               </table>
-            </div>
+              </div>
+            </>
           )}
         </div>
       </div>
@@ -1147,6 +1245,38 @@ useEffect(() => { loadData(); }, []);
                 onClick={() => { setShowResetConfirm(false); updateStatus("pending"); }}
                 className="px-4 py-2 bg-gray-800 text-white rounded-xl text-sm font-semibold hover:bg-gray-900"
               >{t("sessions_reset")}</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {sessionToDelete && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 px-4">
+          <div className="bg-white rounded-2xl p-6 max-w-md w-full shadow-xl">
+            <h3 className="text-xl font-bold text-red-700 mb-2">Delete entire session?</h3>
+            <p className="text-sm text-gray-600 mb-3">
+              This permanently removes the {normalizeSessionDate(sessionToDelete)} route session, its sales, payments, returns, expenses, stock loads, and stock reconciliation records. An audit snapshot is retained. Active or paused sessions must be ended first.
+            </p>
+            <label className="block text-sm font-medium text-gray-700 mb-1" htmlFor="delete-session-confirmation">
+              Type DELETE to confirm
+            </label>
+            <input
+              id="delete-session-confirmation"
+              value={deleteConfirmation}
+              onChange={(event) => setDeleteConfirmation(event.target.value)}
+              className="w-full rounded-lg border border-gray-300 px-3 py-2 mb-5"
+              autoComplete="off"
+            />
+            <div className="flex gap-3 justify-end">
+              <button
+                onClick={() => { setSessionToDelete(null); setDeleteConfirmation(""); }}
+                className="px-4 py-2 border rounded-xl text-sm hover:bg-gray-50"
+              >Cancel</button>
+              <button
+                onClick={deleteFullSession}
+                disabled={deleteConfirmation !== "DELETE" || isUpdating}
+                className="px-4 py-2 bg-red-600 text-white rounded-xl text-sm font-semibold hover:bg-red-700 disabled:opacity-50"
+              >{isUpdating ? "Deleting..." : "Delete full session"}</button>
             </div>
           </div>
         </div>
