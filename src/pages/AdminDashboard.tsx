@@ -43,16 +43,14 @@ export default function AdminDashboard() {
         { data: balances },
         { data: sessionCtrl },
         { data: truckLoad },
-        { data: drivers },
       ] = await Promise.all([
         supabase.from("sales").select("total_amount, quantity, shop_id, product_id, sold_at").gte("sold_at", rangeStart),
-        supabase.from("payments").select("amount, paid_at").gte("paid_at", rangeStart),
-        supabase.from("expenses").select("amount").gte("spent_at", rangeStart),
+        supabase.from("payments").select("amount, paid_at, session_id").gte("paid_at", rangeStart),
+        supabase.from("expenses").select("amount, session_id").gte("spent_at", rangeStart),
         supabase.from("returns").select("quantity, total_loss, product_id").gte("returned_at", rangeStart),
         supabase.from("outstanding_balances").select("shop_name, outstanding_amount").gt("outstanding_amount", 0).order("outstanding_amount", { ascending: false }).limit(5),
-        supabase.from("route_sessions").select("status, started_at").eq("session_date", today).order("created_at", { ascending: false }).limit(1).maybeSingle(),
+        supabase.from("route_sessions").select("id, status, started_at, driver_id").eq("session_date", today).order("created_at", { ascending: false }).limit(1).maybeSingle(),
         supabase.from("truck_loads").select("quantity_loaded, quantity_returned, product_id, products(name, price_per_unit)").eq("session_date", today),
-        supabase.from("driver_accounts").select("full_name").eq("is_active", true).limit(1),
       ]);
 
       const revenue = sales?.reduce((s, r) => s + (r.total_amount || 0), 0) || 0;
@@ -74,9 +72,35 @@ export default function AdminDashboard() {
       setSessionStatus(sessionCtrl?.status || "pending");
       setOutstandingShops(balances || []);
 
-      // Deposit info
-      const driverName = drivers?.[0]?.full_name || "Driver";
-      setDepositInfo({ driverName, amount: netDeposit, collected, expenses: totalExpenses });
+      // Show the deposit for the selected route session and its assigned driver.
+      if (sessionCtrl?.id) {
+        const sessionPayments = payments?.filter((payment) => payment.session_id === sessionCtrl.id) || [];
+        const sessionExpenses = expenses?.filter((expense) => expense.session_id === sessionCtrl.id) || [];
+        const sessionCollected = sessionPayments.reduce((sum, payment) => sum + (payment.amount || 0), 0);
+        const sessionExpenseTotal = sessionExpenses.reduce((sum, expense) => sum + (expense.amount || 0), 0);
+        const { data: assignedDriver } = await supabase
+          .from("driver_accounts")
+          .select("full_name")
+          .eq("auth_user_id", sessionCtrl.driver_id)
+          .maybeSingle();
+        let driverName = assignedDriver?.full_name;
+        if (!driverName) {
+          const { data: driverProfile } = await supabase
+            .from("profiles")
+            .select("name")
+            .eq("id", sessionCtrl.driver_id)
+            .maybeSingle();
+          driverName = driverProfile?.name;
+        }
+        setDepositInfo({
+          driverName: driverName || "Driver",
+          amount: sessionCollected - sessionExpenseTotal,
+          collected: sessionCollected,
+          expenses: sessionExpenseTotal,
+        });
+      } else {
+        setDepositInfo(null);
+      }
 
       // Top products
       const productMap: Record<string, { name: string; qty: number; revenue: number }> = {};
