@@ -16,6 +16,7 @@ import OutstandingPage from "./pages/OutstandingPage";
 import ReportsPage from "./pages/ReportsPage";
 import CorrectionsPage from "./pages/CorrectionsPage";
 import SettingsPage from "./pages/SettingsPage";
+import ShopLeadsPage from "./pages/ShopLeadsPage";
 import ResetPassword from "./pages/ResetPassword";
 
 function ProtectedRoute({
@@ -229,6 +230,15 @@ function App() {
         element={
           <ProtectedRoute>
             <CorrectionsPage />
+          </ProtectedRoute>
+        }
+      />
+
+      <Route
+        path="/admin/shop-leads"
+        element={
+          <ProtectedRoute>
+            <ShopLeadsPage />
           </ProtectedRoute>
         }
       />
