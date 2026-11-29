@@ -18,6 +18,7 @@ import CorrectionsPage from "./pages/CorrectionsPage";
 import SettingsPage from "./pages/SettingsPage";
 import ShopLeadsPage from "./pages/ShopLeadsPage";
 import ResetPassword from "./pages/ResetPassword";
+import FallingSnow from "./components/FallingSnow";
 import WinterThemeSync from "./components/WinterThemeSync";
 
 function ProtectedRoute({
@@ -171,7 +172,9 @@ function App() {
   return (
     <>
     <WinterThemeSync />
-    <Routes>
+    <>
+      <FallingSnow />
+      <Routes>
       <Route path="/" element={<AdminLogin />} />
 
       <Route
@@ -264,7 +267,8 @@ function App() {
         path="*"
         element={<Navigate to="/" replace />}
       />
-    </Routes>
+      </Routes>
+    </>
     </>
   );
 }
