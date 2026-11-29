@@ -1,0 +1,8 @@
+import { useEffect, useState } from "react";
+import { supabase } from "../db/supabase";
+export default function WinterThemeControl() {
+ const [enabled, setEnabled] = useState(true); const [saving, setSaving] = useState(false); const [error, setError] = useState("");
+ useEffect(() => { supabase.from("app_settings").select("value").eq("key", "winter_theme_enabled").maybeSingle().then(({ data }) => { if (data) setEnabled(data.value === true); }); }, []);
+ async function toggle() { const next = !enabled; setSaving(true); setError(""); const { error: saveError } = await supabase.from("app_settings").upsert({ key: "winter_theme_enabled", value: next, updated_at: new Date().toISOString() }, { onConflict: "key" }); if (saveError) setError(saveError.message); else setEnabled(next); setSaving(false); }
+ return <section className="rounded-2xl border border-sky-200 bg-sky-50 p-5 flex items-center justify-between gap-4"><div><h2 className="font-semibold text-slate-900">❄ Winter Frost Theme</h2><p className="text-sm text-slate-600 mt-1">Snowflakes and cool frost colors in both apps.</p>{error && <p role="alert" className="text-sm text-rose-700 mt-1">{error}</p>}</div><button type="button" role="switch" aria-checked={enabled} disabled={saving} onClick={toggle} className={"relative h-8 w-14 rounded-full transition-colors disabled:opacity-50 " + (enabled ? "bg-sky-600" : "bg-slate-300")}><span className={"absolute top-1 h-6 w-6 rounded-full bg-white shadow transition-transform " + (enabled ? "translate-x-7" : "translate-x-1")} /><span className="sr-only">{enabled ? "Turn winter theme off" : "Turn winter theme on"}</span></button></section>;
+}
