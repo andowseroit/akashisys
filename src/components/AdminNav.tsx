@@ -25,6 +25,7 @@ export default function AdminNav() {
     { label: t("nav_outstanding"), path: "/admin/outstanding" },
     { label: t("nav_reports"),     path: "/admin/reports" },
     { label: t("nav_corrections"), path: "/admin/corrections" },
+    { label: t("nav_route_order"), path: "/admin/route-order" },
     { label: "Shop Leads", path: "/admin/shop-leads" },
     { label: t("nav_settings"),    path: "/admin/settings" },
   ];
@@ -35,9 +36,10 @@ export default function AdminNav() {
         <div className="flex items-center gap-8">
           <button
             onClick={() => navigate("/admin/dashboard")}
-            className="text-lg font-bold text-gray-900 hover:text-gray-600"
+            className="flex items-center gap-2 text-lg font-bold text-gray-900 hover:text-gray-600"
           >
-            Flour Mgmt
+            <img src="/admin-logo.png" alt="AKASHI PRODUCTS" className="h-8 w-8 object-contain" />
+            <span>AKASHI PRODUCTS</span>
           </button>
 
           <div className="hidden md:flex gap-1">
