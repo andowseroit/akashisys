@@ -16,6 +16,7 @@ export default function AdminDashboard() {
   const [depositInfo, setDepositInfo] = useState<any>(null);
   const [sessionStatus, setSessionStatus] = useState<string>("pending");
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [dateRange, setDateRange] = useState<"today" | "week" | "month">("today");
 
   const today = new Intl.DateTimeFormat("en-CA", {
@@ -25,16 +26,35 @@ export default function AdminDashboard() {
     day: "2-digit",
   }).format(new Date());
 
+  const dateOffset = (date: string, days: number) => {
+    const value = new Date(`${date}T12:00:00+05:30`);
+    value.setUTCDate(value.getUTCDate() + days);
+    return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Colombo", year: "numeric", month: "2-digit", day: "2-digit" }).format(value);
+  };
+
   useEffect(() => { loadDashboard(); }, [dateRange]);
 
   async function loadDashboard() {
     setIsLoading(true);
+    setLoadError("");
     try {
-      const rangeStart = dateRange === "today" ? today
-        : dateRange === "week"
-          ? new Date(Date.now() - 7 * 86400000).toISOString().split("T")[0]
-          : new Date(Date.now() - 30 * 86400000).toISOString().split("T")[0];
+      const rangeStartDate = dateRange === "today" ? today
+        : dateRange === "week" ? dateOffset(today, -6)
+        : dateOffset(today, -29);
+      const rangeStart = `${rangeStartDate}T00:00:00+05:30`;
+      const rangeEnd = `${dateOffset(today, 1)}T00:00:00+05:30`;
 
+      const dashboardResults = await Promise.all([
+        supabase.from("sales").select("total_amount, quantity, shop_id, product_id, sold_at, voided_at").gte("sold_at", rangeStart).lt("sold_at", rangeEnd).is("voided_at", null),
+        supabase.from("payments").select("amount, paid_at, session_id, voided_at").gte("paid_at", rangeStart).lt("paid_at", rangeEnd).is("voided_at", null),
+        supabase.from("expenses").select("amount, session_id, spent_at, voided_at").gte("spent_at", rangeStart).lt("spent_at", rangeEnd).is("voided_at", null),
+        supabase.from("returns").select("quantity, total_loss, product_id, voided_at").gte("returned_at", rangeStart).lt("returned_at", rangeEnd).is("voided_at", null),
+        supabase.from("outstanding_balances").select("shop_name, outstanding_amount").gt("outstanding_amount", 0).order("outstanding_amount", { ascending: false }),
+        supabase.from("route_sessions").select("id, status, started_at, driver_id").eq("session_date", today).order("created_at", { ascending: false }).limit(1).maybeSingle(),
+        supabase.from("truck_loads").select("quantity_loaded, quantity_returned, product_id, products(name, price_per_unit)").eq("session_date", today),
+      ]);
+      const queryError = dashboardResults.find((result) => result.error);
+      if (queryError?.error) throw queryError.error;
       const [
         { data: sales },
         { data: payments },
@@ -43,16 +63,7 @@ export default function AdminDashboard() {
         { data: balances },
         { data: sessionCtrl },
         { data: truckLoad },
-      ] = await Promise.all([
-        supabase.from("sales").select("total_amount, quantity, shop_id, product_id, sold_at").gte("sold_at", rangeStart),
-        supabase.from("payments").select("amount, paid_at, session_id").gte("paid_at", rangeStart),
-        supabase.from("expenses").select("amount, session_id").gte("spent_at", rangeStart),
-        supabase.from("returns").select("quantity, total_loss, product_id").gte("returned_at", rangeStart),
-        supabase.from("outstanding_balances").select("shop_name, outstanding_amount").gt("outstanding_amount", 0).order("outstanding_amount", { ascending: false }).limit(5),
-        supabase.from("route_sessions").select("id, status, started_at, driver_id").eq("session_date", today).order("created_at", { ascending: false }).limit(1).maybeSingle(),
-        supabase.from("truck_loads").select("quantity_loaded, quantity_returned, product_id, products(name, price_per_unit)").eq("session_date", today),
-      ]);
-
+      ] = dashboardResults;
       const revenue = sales?.reduce((s, r) => s + (r.total_amount || 0), 0) || 0;
       const collected = payments?.reduce((s, r) => s + (r.amount || 0), 0) || 0;
       const totalExpenses = expenses?.reduce((s, r) => s + (r.amount || 0), 0) || 0;
@@ -61,7 +72,7 @@ export default function AdminDashboard() {
       const unitsSold = sales?.reduce((s, r) => s + (r.quantity || 0), 0) || 0;
       const unitsReturned = returns?.reduce((s, r) => s + (r.quantity || 0), 0) || 0;
       const uniqueShops = new Set(sales?.map(s => s.shop_id) || []).size;
-      const totalOutstanding = balances?.reduce((s, r) => s + (r.outstanding_amount || 0), 0) || 0;
+      const totalOutstanding = balances?.reduce((s, r) => s + (Number(r.outstanding_amount) || 0), 0) || 0;
 
       setTodayStats({
         revenue, collected, outstanding: totalOutstanding,
@@ -70,9 +81,11 @@ export default function AdminDashboard() {
       });
 
       setSessionStatus(sessionCtrl?.status || "pending");
-      setOutstandingShops(balances || []);
+      setOutstandingShops((balances || []).slice(0, 5));
 
-      // Show the deposit for the selected route session and its assigned driver.
+      // The deposit banner represents one route session, so use that
+      // session's assigned driver and financial records instead of combining
+      // all drivers' totals with the first active driver account.
       if (sessionCtrl?.id) {
         const sessionPayments = payments?.filter((payment) => payment.session_id === sessionCtrl.id) || [];
         const sessionExpenses = expenses?.filter((expense) => expense.session_id === sessionCtrl.id) || [];
@@ -83,17 +96,12 @@ export default function AdminDashboard() {
           .select("full_name")
           .eq("auth_user_id", sessionCtrl.driver_id)
           .maybeSingle();
-        let driverName = assignedDriver?.full_name;
-        if (!driverName) {
-          const { data: driverProfile } = await supabase
-            .from("profiles")
-            .select("name")
-            .eq("id", sessionCtrl.driver_id)
-            .maybeSingle();
-          driverName = driverProfile?.name;
-        }
+        const { data: driverProfile } = assignedDriver?.full_name
+          ? { data: null }
+          : await supabase.from("profiles").select("name").eq("id", sessionCtrl.driver_id).maybeSingle();
+        const driverName = assignedDriver?.full_name || driverProfile?.name || "Driver";
         setDepositInfo({
-          driverName: driverName || "Driver",
+          driverName,
           amount: sessionCollected - sessionExpenseTotal,
           collected: sessionCollected,
           expenses: sessionExpenseTotal,
@@ -137,12 +145,13 @@ export default function AdminDashboard() {
       const { data: weekly } = await supabase
         .from("daily_analytics")
         .select("*")
-        .gte("day", new Date(Date.now() - 7 * 86400000).toISOString().split("T")[0])
+        .gte("day", dateOffset(today, -6))
+        .lte("day", today)
         .order("day", { ascending: true });
       setWeeklyData(weekly || []);
 
       // Category breakdown from truck loads
-      if (truckLoad && truckLoad.length > 0) {
+      if (dateRange === "today" && truckLoad && truckLoad.length > 0) {
         const catMap: Record<string, { loaded: number; sold: number; returned: number }> = {};
         truckLoad.forEach((tl: any) => {
           const soldForProduct = sales?.filter(s => s.product_id === tl.product_id)
@@ -155,10 +164,13 @@ export default function AdminDashboard() {
           };
         });
         setCategoryBreakdown(Object.entries(catMap).map(([name, vals]) => ({ name, ...vals })));
+      } else {
+        setCategoryBreakdown([]);
       }
 
     } catch (err) {
       console.error("Dashboard load error:", err);
+      setLoadError(err instanceof Error ? err.message : "Dashboard data could not be loaded.");
     } finally {
       setIsLoading(false);
     }
@@ -217,6 +229,11 @@ export default function AdminDashboard() {
 
       <div className="px-6 py-5 max-w-7xl mx-auto space-y-5">
 
+        {loadError && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">Some dashboard figures could not be refreshed: {loadError}</div>}
+        <p className="-mb-2 text-xs text-gray-500">
+          {dateRange === "today" ? `Today · ${today}` : dateRange === "week" ? `Last 7 days · ${dateOffset(today, -6)} to ${today}` : `Last 30 days · ${dateOffset(today, -29)} to ${today}`} (Sri Lanka time). Outstanding balances are current; other figures use the selected period.
+        </p>
+
         {/* ── BANK DEPOSIT BANNER ── */}
         {depositInfo && depositInfo.amount > 0 && (
           <div className="bg-gray-900 text-white rounded-2xl px-6 py-4 flex items-center justify-between flex-wrap gap-3">
@@ -250,10 +267,10 @@ export default function AdminDashboard() {
         {/* ── KPI CARDS ── */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
           {[
-            { label: t("dashboard_revenue"),   value: `LKR ${todayStats.revenue.toFixed(2)}`,    sub: `${todayStats.shopsServed} ${t("dashboard_shops_served")}`,    color: "text-blue-600",   bg: "bg-blue-50"   },
-            { label: t("dashboard_collected"),    value: `LKR ${todayStats.collected.toFixed(2)}`,  sub: `LKR ${todayStats.outstanding.toFixed(2)} ${t("dashboard_outstanding_label")}`, color: "text-green-600",  bg: "bg-green-50"  },
+                { label: dateRange === "today" ? t("dashboard_revenue") : `Sales Revenue · ${dateRange === "week" ? "Last 7 days" : "Last 30 days"}`,   value: `LKR ${todayStats.revenue.toFixed(2)}`,    sub: `${todayStats.shopsServed} ${t("dashboard_shops_served")}`,    color: "text-blue-600",   bg: "bg-blue-50"   },
+                { label: dateRange === "today" ? t("dashboard_collected") : `Payments Collected · ${dateRange === "week" ? "Last 7 days" : "Last 30 days"}`,    value: `LKR ${todayStats.collected.toFixed(2)}`,  sub: `LKR ${todayStats.outstanding.toFixed(2)} current ${t("dashboard_outstanding_label")}`, color: "text-green-600",  bg: "bg-green-50"  },
             { label: t("dashboard_net_deposit"),       value: `LKR ${todayStats.netDeposit.toFixed(2)}`, sub: `${t("dashboard_expenses_label")}: LKR ${todayStats.expenses.toFixed(2)}`, color: "text-purple-600", bg: "bg-purple-50" },
-            { label: t("dashboard_units_sold"),        value: String(todayStats.unitsSold),              sub: `${todayStats.unitsLoaded} ${t("dashboard_loaded")} · ${todayStats.unitsReturned} ${t("dashboard_returned")}`, color: "text-orange-600", bg: "bg-orange-50" },
+                { label: t("dashboard_units_sold"),        value: String(todayStats.unitsSold),              sub: dateRange === "today" ? `${todayStats.unitsLoaded} ${t("dashboard_loaded")} · ${todayStats.unitsReturned} ${t("dashboard_returned")}` : "Units sold in selected period", color: "text-orange-600", bg: "bg-orange-50" },
           ].map(card => (
             <div key={card.label} className={`rounded-2xl border p-5 ${card.bg}`}>
               <p className="text-xs text-gray-500 font-medium mb-2">{card.label}</p>
@@ -317,7 +334,7 @@ export default function AdminDashboard() {
           {/* Reconciliation slip */}
           <div className="bg-white rounded-2xl border p-5 flex flex-col gap-3">
             <div>
-              <p className="text-xs text-gray-400 font-semibold uppercase tracking-wide mb-1">{t("dashboard_reconciliation")}</p>
+              <p className="text-xs text-gray-400 font-semibold uppercase tracking-wide mb-1">{dateRange === "today" ? t("dashboard_reconciliation") : `Selected Period Summary · ${dateRange === "week" ? "Last 7 days" : "Last 30 days"}`}</p>
               <p className="text-xs text-gray-400">{new Date().toLocaleDateString("en-US", { dateStyle: "medium" })}</p>
             </div>
             <div className="space-y-2 flex-1">
