@@ -352,6 +352,15 @@ export default function ShopsPage() {
                 </div>
 
                 <div className="flex gap-2 flex-shrink-0 flex-wrap justify-end">
+                  {shop.phone && String(shop.phone).replace(/[^\d+*#,;]/g, "") && (
+                    <a
+                      href={`tel:${String(shop.phone).replace(/[^\d+*#,;]/g, "")}`}
+                      aria-label={`Call ${shop.name}`}
+                      className="px-3 py-1.5 text-xs rounded-lg border border-emerald-200 text-emerald-700 hover:bg-emerald-50"
+                    >
+                      {t("shops_call")}
+                    </a>
+                  )}
                   <button
                     onClick={() => toggleSessionActive(shop)}
                     disabled={!shop.is_active}
