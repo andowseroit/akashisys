@@ -25,6 +25,7 @@ export default function AdminNav() {
     { label: t("nav_outstanding"), path: "/admin/outstanding" },
     { label: t("nav_reports"),     path: "/admin/reports" },
     { label: t("nav_corrections"), path: "/admin/corrections" },
+    { label: "Shop Leads", path: "/admin/shop-leads" },
     { label: t("nav_settings"),    path: "/admin/settings" },
   ];
 
