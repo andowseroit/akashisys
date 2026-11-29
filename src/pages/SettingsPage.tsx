@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { supabase } from "../db/supabase";
 import { useLang } from "../i18n/LanguageContext";
+import WinterThemeControl from "../components/WinterThemeControl";
 
 async function invokeAdminFunction(functionName: string, body: Record<string, unknown>) {
   let { data: { session } } = await supabase.auth.getSession();
