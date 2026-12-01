@@ -14,6 +14,7 @@ import SessionsPage from "./pages/SessionsPage";
 import ProductsPage from "./pages/ProductsPage";
 import OutstandingPage from "./pages/OutstandingPage";
 import ReportsPage from "./pages/ReportsPage";
+import AdminRouteOrder from "./pages/AdminRouteOrder";
 import CorrectionsPage from "./pages/CorrectionsPage";
 import SettingsPage from "./pages/SettingsPage";
 import ShopLeadsPage from "./pages/ShopLeadsPage";
