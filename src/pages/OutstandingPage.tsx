@@ -44,7 +44,7 @@ export default function OutstandingPage() {
     loadData();
   }, []);
 
-  async function loadData() {
+  async function loadData(): Promise<OutstandingRow[]> {
     setIsLoading(true);
     try {
       const { data: rows, error } = await supabase
@@ -53,7 +53,7 @@ export default function OutstandingPage() {
         .order("shop_name");
       if (error) throw error;
 
-      setOutstanding((rows || []).map((row: any) => ({
+      const normalizedRows = (rows || []).map((row: any) => ({
         ...row,
         total_sold: Number(row.total_sold || 0),
         total_returns: Number(row.total_returns || 0),
@@ -61,15 +61,17 @@ export default function OutstandingPage() {
         total_settled: Number(row.total_settled || 0),
         outstanding_amount: Number(row.outstanding_amount || 0),
         total_transactions: Number(row.total_transactions || 0),
-      })).sort((a, b) => b.outstanding_amount - a.outstanding_amount));
+      })).sort((a, b) => b.outstanding_amount - a.outstanding_amount);
+      setOutstanding(normalizedRows);
       setLastRefreshedAt(new Date().toISOString());
+      return normalizedRows;
     } catch (err) {
       console.error("Failed to load outstanding:", err);
+      return [];
     } finally {
       setIsLoading(false);
     }
   }
-
   async function loadShopHistory(shopId: string) {
     setHistoryLoading(true);
     try {
@@ -157,15 +159,13 @@ export default function OutstandingPage() {
       settlementRequestKey.current = null;
       setSettlementAmount("");
       setSettlementNote("");
-      await loadData();
+      const refreshedRows = await loadData();
       await loadShopHistory(selectedShop.shop_id);
-      setSelectedShop((current) => {
-        if (!current) return current;
-        return {
-          ...current,
-          outstanding_amount: Math.max(0, current.outstanding_amount - amount),
-        };
-      });
+      const refreshedShop = refreshedRows.find((row) => row.shop_id === selectedShop.shop_id);
+      if (refreshedShop) {
+        setSelectedShop(refreshedShop);
+        setSettlementAmount(refreshedShop.outstanding_amount.toFixed(2));
+      }
     } catch (err) {
       console.error("Settlement failed:", err);
     } finally {
