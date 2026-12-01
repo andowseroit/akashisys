@@ -19,6 +19,7 @@ import SettingsPage from "./pages/SettingsPage";
 import ShopLeadsPage from "./pages/ShopLeadsPage";
 import ResetPassword from "./pages/ResetPassword";
 import FallingSnow from "./components/FallingSnow";
+import ChristmasVideoOverlay from "./components/ChristmasVideoOverlay";
 import WinterThemeSync from "./components/WinterThemeSync";
 
 function ProtectedRoute({
@@ -173,6 +174,7 @@ function App() {
     <>
     <WinterThemeSync />
     <>
+      <ChristmasVideoOverlay />
       <FallingSnow />
       <Routes>
       <Route path="/" element={<AdminLogin />} />
@@ -274,3 +276,4 @@ function App() {
 }
 
 export default App;
+

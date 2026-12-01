@@ -9,8 +9,11 @@ body {
 .winter-theme { background-image: radial-gradient(circle at 12% 18%, #fff 0 1px, transparent 2px), radial-gradient(circle at 76% 28%, #dff5ff 0 1px, transparent 2px), linear-gradient(135deg,#eff9ff,#f8fcff 55%,#e8f5fc); background-size:42px 42px,67px 67px,auto; }
 .winter-theme body { background-color:#eff9ff; }
 .winter-theme #root { position:relative; isolation:isolate; }
+.christmas-video-overlay { display:none; }
+.winter-theme .christmas-video-overlay { display:block; position:fixed; inset:0; z-index:99; width:100vw; height:100vh; object-fit:cover; opacity:.64; pointer-events:none; }
 .winter-snow { display:none; }
 .winter-theme .winter-snow { display:block; position:fixed; inset:0; z-index:100; overflow:hidden; pointer-events:none; }
 .winter-snow img { position:absolute; top:-12vh; object-fit:contain; filter:drop-shadow(0 1px 2px rgba(51,91,117,.25)) drop-shadow(0 0 3px rgba(84,157,195,.22)); animation-name:snow-fall; animation-timing-function:linear; animation-iteration-count:infinite; }
 @keyframes snow-fall { to { transform:translate3d(var(--snow-drift),115vh,0) rotate(360deg); } }
 @media (prefers-reduced-motion:reduce) { .winter-snow img { animation-duration:45s !important; } }
+
